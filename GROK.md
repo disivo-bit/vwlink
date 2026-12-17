@@ -7,10 +7,10 @@ Med vwlink kan en AI-agent (Grok Bot, Claude Code eller en annan agent med ett l
 ## För användaren: starta och stoppa
 
 1. Öppna ritningen i Vectorworks.
-2. Välj **Tools > Grok Link**.
+2. Välj **Tools > Grok Link** (Grok) eller **Tools > Claude Link** (Claude Code). De startar samma lyssnare och skiljer sig bara i fönstrets namn och text.
    - Saknas kommandot: kör `py -3 <vwlink>\vwlink.py install` med Vectorworks stängt (se [Ny Vectorworks-version](#ny-vectorworks-version)).
    - Eller välj **Tools > Plug-ins > Run Script...** och sedan `<vwlink>\vectorworks\vwlink_listen.py`.
-3. Fönstret **Grok Link** öppnas. Agenten kan styra Vectorworks så länge det är öppet. Du kan inte rita själv under tiden.
+3. Ett fönster med kommandots namn öppnas. Agenten kan styra Vectorworks så länge det är öppet. Du kan inte rita själv under tiden.
 4. Tryck **Stop** när agenten är klar. Då har du ritningen igen.
 
 ## Så kör du kommandon
@@ -21,7 +21,7 @@ py -3 <vwlink>\vwlink.py <kommando> [...]
 
 - Använd `py -3 ...\vwlink.py` och inte `vwlink.cmd`. En .cmd-fil klipper argument vid radbrytning och tolkar `%`, `^`, `&` och `|`.
 - Börja alltid med `ping`.
-- Får du exitkod 2 och "Vectorworks lyssnar inte": be användaren starta Grok Link enligt stegen ovan.
+- Får du exitkod 2 och "Vectorworks lyssnar inte": be användaren starta Grok Link eller Claude Link enligt stegen ovan.
 - Säg till användaren när du är klar, så att hen kan trycka Stop.
 
 Svaret är alltid JSON: `{"ok": true, "value": ...}` eller `{"ok": false, "error": ..., "traceback": ...}`. `stdout` innehåller det din kod skrev ut med `print`.
@@ -49,14 +49,14 @@ Exitkoder: 0 ok, 1 jobbet gav fel, 2 Vectorworks lyssnar inte, svarade inte elle
 | `publish NAMN MAPP` | Kör en sparad publicering (File > Publish), t.ex. PDF:er, till en mapp. |
 | `vs-find TEXT` | Söker bland Vectorworks `vs`-funktioner på namn. |
 | `vs-help NAMN` | Visar Vectorworks egen dokumentation för en funktion. |
-| `install [--year ÅR] [--workspace NAMN]` | Lägger in Grok Link i en Vectorworks-version. Se nedan. |
+| `install [--year ÅR] [--workspace NAMN]` | Lägger in Grok Link och Claude Link i en Vectorworks-version. Se nedan. |
 | `skill` | Installerar eller uppdaterar Claude Code-skillen från `claude-code\SKILL.md`. |
 
 Mått och koordinater anges i ritningens enheter (se `info.units`). `bbox` är `[xmin, ymin, xmax, ymax]`. Typnummer: 2 linje, 3 rektangel, 4 oval, 5 polygon, 6 båge, 10 text, 11 grupp, 15 symbol, 21 polylinje, 86 plugin-objekt.
 
 ## Rita och ändra med `run`
 
-Koden körs i Vectorworks egen Python (3.9 i Vectorworks 2026). Där finns:
+Koden körs i Vectorworks egen Python (3.9 i Vectorworks 2026, 3.14 i 2027). Där finns:
 
 - `vs` och `args` (en dict från `--arg`).
 - Hjälpfunktionerna `_find(uuid)`, `_walk(layer=None)`, `_obj(h)`, `_plugin(h)`, `_records(h)`, `_layers()` och `_location(h)`.
@@ -89,20 +89,22 @@ result = vs.GetObjectUuid(h)
 
 ## Ny Vectorworks-version
 
-Grok Link består av två delar i Vectorworks användarmapp (`%APPDATA%\Nemetschek\Vectorworks\<år>`):
+Grok Link och Claude Link består av två delar var i Vectorworks användarmapp (`%APPDATA%\Nemetschek\Vectorworks\<år>`):
 
-- **Kommandot:** `Plug-ins\Grok Link.vsm`, en kopia av `<vwlink>\vectorworks\Grok Link.vsm`. Det kör `vwlink_listen.py` direkt ur `<vwlink>`, så uppdateringar av lyssnaren slår igenom utan ominstallation.
+- **Kommandot:** `Plug-ins\Grok Link.vsm` och `Plug-ins\Claude Link.vsm`, kopior av filerna i `<vwlink>\vectorworks`. Båda kör `vwlink_listen.py` direkt ur `<vwlink>`, så uppdateringar av lyssnaren slår igenom utan ominstallation. Lyssnaren tar sitt namn från kommandot (`vs.GetPluginInfo()`).
 - **Menyraden:** i arbetsytan `Workspaces\Spotlight.vww`, under Tools.
 
-Vid bytet från 2026 till 2027 flyttade Migration Manager med arbetsytan men inte `Grok Link.vsm`. Inställningarna i 2027 pekade dessutom på Vectorworks original-arbetsyta i Program Files i stället för kopian. Så här gör du i en ny version, eller om Grok Link saknas i Tools:
+`Claude Link.vsm` är `Grok Link.vsm` med bara namnet utbytt (två fält om 64 byte). Testerna kontrollerar det.
+
+Vid bytet från 2026 till 2027 flyttade Migration Manager med arbetsytan men inte .vsm-filerna. Inställningarna i 2027 pekade dessutom på Vectorworks original-arbetsyta i Program Files i stället för kopian, och arbetsytan hade blandade radslut. Så här gör du i en ny version, eller om kommandona saknas i Tools:
 
 1. Starta den nya versionen en gång, så att användarmappen skapas. Stäng den sedan.
 2. Kör `py -3 <vwlink>\vwlink.py install`. Utan `--year` väljs den nyaste installerade versionen. Ange `--workspace` om arbetsytan inte heter Spotlight.
-3. Starta Vectorworks och välj Tools > Grok Link.
+3. Starta Vectorworks och välj Tools > Grok Link eller Tools > Claude Link.
 
-`install` ändrar bara det som saknas. Den kopierar kommandot, lägger in menyraden och pekar om inställningen `defaultWorkspace` (i `Settings\Vectorworks Preferences.xml`) till kopian av arbetsytan. Arbetsytan och inställningarna säkerhetskopieras först (`.fore-vwlink-<tid>`). Använder Vectorworks en annan arbetsyta varnar `install` i `warnings`. Kommandot varnar om `Grok Link.vsm` pekar på en annan mapp än `<vwlink>`. Har mappen flyttats: ändra raden i Plug-in Manager (Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script) och kopiera sedan filen till `<vwlink>\vectorworks`.
+`install` ändrar bara det som saknas. Den kopierar kommandona, lägger in menyraderna och pekar om inställningen `defaultWorkspace` (i `Settings\Vectorworks Preferences.xml`) till kopian av arbetsytan. Arbetsytan och inställningarna säkerhetskopieras först (`.fore-vwlink-<tid>`). Använder Vectorworks en annan arbetsyta varnar `install` i `warnings`. Kommandot varnar om en .vsm pekar på en annan mapp än `<vwlink>`. Har mappen flyttats: ändra raden i Plug-in Manager (Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script), gör samma sak för Claude Link och kopiera sedan filerna till `<vwlink>\vectorworks`.
 
-Testat 2026-12-17 i Vectorworks 2027 (32.2, Python 3.14.5): `install`, `ping`, `info`, `fixtures` och `run`, även felfall. Skrivande kommandon är bara testade i 2026. Kör `ping` (den visar versionerna) och ett läsande kommando efter varje ny installation.
+Testat 2026-12-17 i Vectorworks 2027 (32.2, Python 3.14.5): `install`, `ping`, `info`, `fixtures` och `run`, även felfall, med Grok Link. Claude Link är testat med `ping`, `info` och `run`. Skrivande kommandon är bara testade i 2026. Kör `ping` (den visar versionerna) och ett läsande kommando efter varje ny installation.
 
 ## Uppdatera vwlink
 
@@ -117,8 +119,8 @@ Varje agent arbetar i sin egen gren. Användaren bestämmer vad som slås ihop t
 - **Nya eller ändrade kommandon:** ändra `COMMANDS` (och `main()`) i `vwlink.py`. Det gäller direkt, utan omstart av Vectorworks.
 - **Ändringar i `vectorworks/vwlink_listen.py`:**
   - Höj `PROTOCOL` i både lyssnaren och `vwlink.py`. Då säger CLI:t till om den gamla lyssnaren fortfarande kör.
-  - Användaren trycker Stop och väljer Tools > Grok Link igen.
-  - Lyssnaren ska vara ren ASCII och fungera i Python 3.9.
+  - Användaren trycker Stop och väljer Tools > Grok Link eller Claude Link igen.
+  - Lyssnaren ska vara ren ASCII och fungera i Python 3.9 och 3.14.
 - **Claude Code-skillen:** ändra `claude-code\SKILL.md` och kör `vwlink.py skill`.
 - **Testa före commit:** `py -3 -m unittest test_vwlink -v` i `<vwlink>`. Testerna behöver inte Vectorworks. Prova sedan i en tom testritning, inte i användarens riktiga ritning.
 - **Pusha bara när användaren säger till.**

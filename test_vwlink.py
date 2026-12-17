@@ -27,8 +27,12 @@ FAKE_VS = textwrap.dedent('''
     import json, subprocess, sys, time
     CALLS = json.loads(open(sys.argv[1], encoding="utf-8").read())
     OUT = []
-    def CreateLayout(*a): return 1
-    def CreateStaticText(*a): pass
+    TEXTS = []
+    def GetPluginInfo(): return (True, "Claude Link", 0)
+    def CreateLayout(title, *a):
+        TEXTS.append(title)
+        return 1
+    def CreateStaticText(d, i, text, *a): TEXTS.append(text)
     def SetFirstLayoutItem(*a): pass
     def SetBelowItem(*a): pass
     def RegisterDialogForTimerEvents(*a): pass
@@ -45,6 +49,7 @@ FAKE_VS = textwrap.dedent('''
                 handler(0, 0)
                 time.sleep(0.02)
             OUT.append({"code": p.returncode, "out": json.loads(p.stdout.read())})
+        OUT.append(TEXTS)
         open(sys.argv[3], "w", encoding="utf-8").write(json.dumps(OUT))
 ''')
 
@@ -74,7 +79,7 @@ class ListenerAndCli(unittest.TestCase):
                 return json.load(f)
 
     def test_ping_run_and_error(self):
-        ping, run, err = self.run_session([["ping"], ["run", "-c", "print('hej'); 6 * 7"], ["run", "-c", "1/0"]])
+        ping, run, err, texts = self.run_session([["ping"], ["run", "-c", "print('hej'); 6 * 7"], ["run", "-c", "1/0"]])
         self.assertEqual(ping["code"], 0)
         self.assertEqual(ping["out"]["value"]["document"], "Test.vwx")
         self.assertEqual(run["out"]["value"], 42)
@@ -83,6 +88,8 @@ class ListenerAndCli(unittest.TestCase):
         self.assertIn("ZeroDivisionError", err["out"]["error"])
         self.assertTrue(err["out"]["traceback"].splitlines()[1].strip().startswith('File "<vwlink>"'),
                         "tracebacken ska börja i jobbets kod, inte i lyssnaren")
+        self.assertEqual(texts[0], "Claude Link", "fönstret ska heta som menykommandot")
+        self.assertTrue(texts[1].startswith("Claude kan styra"))
 
     def test_not_listening_and_old_listener(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,29 +135,60 @@ WORKSPACE = """<?xml version="1.0" encoding="UTF-8" standalone="no" ?>\r
 """
 MIGRATION = "        <net.vectorworks.workspaceitem.menuitem.MigrationManager/>\r\n"
 ITEM_LINE = "        <net.vectorworks.workspaceitem.menuitem.Grok_x20Link/>\r\n"
+CLAUDE_LINE = "        <net.vectorworks.workspaceitem.menuitem.Claude_x20Link/>\r\n"
 
 
 class MenuItem(unittest.TestCase):
     def test_after_migration_manager(self):
-        new = vwlink_install.add_menu_item(WORKSPACE % MIGRATION)
-        self.assertIn(MIGRATION + ITEM_LINE, new)
+        new = vwlink_install.add_menu_items(WORKSPACE % MIGRATION)
+        self.assertIn(MIGRATION + ITEM_LINE + CLAUDE_LINE, new)
         self.assertIn("<ResourceManagerID>42</ResourceManagerID>", new)
-        self.assertIsNone(vwlink_install.add_menu_item(new), "andra gången ska inget ändras")
+        self.assertIn("<UniversalName>Claude_x20Link</UniversalName>", new)
+        self.assertIsNone(vwlink_install.add_menu_items(new), "andra gången ska inget ändras")
         self.assertEqual(new.count("\n"), new.count("\r\n"), "radsluten ska vara kvar")
 
     def test_last_in_menu_without_migration_manager(self):
-        new = vwlink_install.add_menu_item(WORKSPACE % "")
-        self.assertIn("Plug_x2dins/>\r\n" + ITEM_LINE + "      </MenuItems>", new)
+        new = vwlink_install.add_menu_items(WORKSPACE % "")
+        self.assertIn("Plug_x2dins/>\r\n" + ITEM_LINE + CLAUDE_LINE + "      </MenuItems>", new)
+
+    def test_mixed_line_endings(self):
+        # som efter Migration Manager: nästan bara LF, några enstaka CRLF
+        text = (WORKSPACE % MIGRATION).replace("\r\n", "\n").replace("<W>\n", "<W>\r\n", 1)
+        new = vwlink_install.add_menu_items(text)
+        self.assertIn(MIGRATION.replace("\r\n", "\n") + ITEM_LINE.replace("\r\n", "\n"), new)
+        self.assertEqual(new.count("\r\n"), 1, "inga nya CRLF")
+
+    def test_claude_added_after_existing_grok(self):
+        with_grok = vwlink_install.add_menu_items(WORKSPACE % MIGRATION, ["Grok Link"])
+        new = vwlink_install.add_menu_items(with_grok)
+        self.assertIn(MIGRATION + ITEM_LINE + CLAUDE_LINE, new)
+        self.assertEqual(new.count("<UniversalName>Grok_x20Link</UniversalName>"), 1)
 
     def test_real_workspace(self):
         path = os.path.join(vwlink_install.program_dir(2026), "Workspaces", "Spotlight.vww")
         if not os.path.isfile(path):
             self.skipTest("Vectorworks 2026 saknas")
         with open(path, encoding="utf-8", newline="") as f:
-            new = vwlink_install.add_menu_item(f.read())
+            new = vwlink_install.add_menu_items(f.read())
         tools = new[new.find("<%s>" % vwlink_install.TOOLS_MENU):new.find("</%s>" % vwlink_install.TOOLS_MENU)]
-        self.assertIn(vwlink_install.AFTER + "\r\n" + ITEM_LINE.rstrip("\r\n"), tools)
-        self.assertEqual(new.count("<%s>" % vwlink_install.ITEM), 1)
+        self.assertIn(vwlink_install.AFTER + "\r\n" + ITEM_LINE + CLAUDE_LINE.rstrip("\r\n"), tools)
+        for name in vwlink_install.COMMANDS:
+            self.assertEqual(new.count("<%s>" % vwlink_install.item(name)), 1)
+
+
+class PluginFiles(unittest.TestCase):
+    def test_claude_is_grok_renamed(self):
+        with open(vwlink_install.vsm_src("Grok Link"), "rb") as f:
+            grok = f.read()
+        with open(vwlink_install.vsm_src("Claude Link"), "rb") as f:
+            claude = f.read()
+        self.assertEqual(len(grok), len(claude))
+        for start in (0x06, 0xa2):  # Pascal-strängar i fält på 64 byte
+            self.assertEqual(grok[start:start + 10], b"\x09Grok Link")
+            self.assertEqual(claude[start:start + 12], b"\x0bClaude Link")
+            grok = grok[:start] + bytes(64) + grok[start + 64:]
+            claude = claude[:start] + bytes(64) + claude[start + 64:]
+        self.assertEqual(grok, claude, "allt utom namnen ska vara lika")
 
 
 class Install(unittest.TestCase):
@@ -184,12 +222,13 @@ class Install(unittest.TestCase):
             pf, appdata, prefs = self.fake_vectorworks(tmp, "{original}")
             first, second = self.run_install(pf, appdata, (), (2099,))  # utan år: nyaste = 2099
             self.assertEqual(first["vectorworks"], 2099)
-            self.assertEqual(sorted(first["changed"]), ["plugin", "preferences", "workspace"])
+            self.assertEqual(sorted(first["changed"]),
+                             ["Claude Link.vsm", "Grok Link.vsm", "preferences", "workspace"])
             self.assertEqual(first["warnings"], [])
             self.assertEqual(second["status"], "redan installerat")
             with open(first["workspace"], encoding="utf-8", newline="") as f:
-                self.assertIn(ITEM_LINE, f.read())
-            self.assertTrue(os.path.isfile(first["plugin"]))
+                self.assertIn(ITEM_LINE + CLAUDE_LINE, f.read())
+            self.assertTrue(all(os.path.isfile(p) for p in first["plugins"]))
             with open(prefs, encoding="utf-8") as f:
                 self.assertIn("<defaultWorkspace>%s</defaultWorkspace>" % first["workspace"], f.read())
 

@@ -3,9 +3,9 @@
 Kör `py -3 vwlink.py <kommando>`. Svaret är JSON på stdout:
 {"ok": true, "value": ...} eller {"ok": false, "error": ...}.
 
-Kräver att lyssnaren är igång i Vectorworks: Tools > Grok Link (menykommandot
-kör vectorworks\\vwlink_listen.py). Den tar jobb ur %USERPROFILE%\\.vwlink.
-`install` lägger in Grok Link i en ny Vectorworks-version.
+Kräver att lyssnaren är igång i Vectorworks: Tools > Grok Link eller Claude Link
+(båda menykommandona kör vectorworks\\vwlink_listen.py). Den tar jobb ur %USERPROFILE%\\.vwlink.
+`install` lägger in båda kommandona i en ny Vectorworks-version.
 
 Exitkoder: 0 ok, 1 jobbet gav fel, 2 Vectorworks lyssnar inte eller svarade inte.
 """
@@ -26,12 +26,12 @@ HEARTBEAT = os.path.join(ROOT, "listener.json")
 LISTENER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vectorworks", "vwlink_listen.py")
 OLD_LISTENER = (
     "Lyssnaren i Vectorworks är en annan version (protokoll %s, CLI:t vill ha %s). "
-    "Be användaren trycka Stop i Grok Link och sedan välja Tools > Grok Link igen."
+    "Be användaren trycka Stop och sedan välja Tools > Grok Link (eller Claude Link) igen."
 )
 NOT_LISTENING = (
-    "Vectorworks lyssnar inte. Be användaren starta Grok Link i Vectorworks: "
-    "Tools > Grok Link (eller Tools > Plug-ins > Run Script... och välj " + LISTENER + "). "
-    "Fönstret 'Grok Link' ska vara öppet medan du jobbar."
+    "Vectorworks lyssnar inte. Be användaren starta kopplingen i Vectorworks: "
+    "Tools > Grok Link eller Tools > Claude Link (eller Tools > Plug-ins > Run Script... och välj " + LISTENER + "). "
+    "Fönstret ska vara öppet medan du jobbar."
 )
 
 # Hjälpfunktioner som körs inne i Vectorworks (Python 3.9) före varje kommando.
@@ -352,7 +352,7 @@ def submit(code, args, redraw, timeout):
         time.sleep(0.05)
     try:  # inte påbörjat: ta bort det så att det inte körs senare
         os.remove(job)
-        _fail("Vectorworks tog inte jobbet inom %g s. Är fönstret Grok Link öppet och "
+        _fail("Vectorworks tog inte jobbet inom %g s. Är fönstret Grok Link eller Claude Link öppet och "
               "utan någon annan dialog framför sig?" % timeout)
     except FileNotFoundError:
         _fail("Vectorworks kör fortfarande jobbet efter %g s. Svaret hamnar i %s."
@@ -444,7 +444,7 @@ def main(argv=None):
     s = sub.add_parser("vs-help", parents=[common], help="Dokumentationen för en vs-funktion.")
     s.add_argument("name")
 
-    s = sub.add_parser("install", help="Lägg in Grok Link i Vectorworks (standard: nyaste versionen).")
+    s = sub.add_parser("install", help="Lägg in Grok Link och Claude Link i Vectorworks (standard: nyaste versionen).")
     s.add_argument("--year", type=int, help="t.ex. 2027")
     s.add_argument("--workspace", default="Spotlight", help="arbetsytans namn (Spotlight)")
 

@@ -131,6 +131,17 @@ def run_one():
     return job_id, res["ok"]
 
 
+def _identity():
+    """Menykommandots namn ("Grok Link", "Claude Link") och vem det galler."""
+    try:
+        ok, name, _ = vs.GetPluginInfo()
+    except Exception:
+        ok, name = False, ""
+    if ok and name:
+        return name, (name[:-5] if name.endswith(" Link") else name)
+    return "vwlink", "Agenten"  # startad med Run Script
+
+
 def _beat(state):
     now = time.time()
     if now - state["beat"] < 1.0:
@@ -142,7 +153,7 @@ def _beat(state):
         doc = ""
     _write_json(HEARTBEAT, {"protocol": PROTOCOL, "pid": os.getpid(), "since": state["since"],
                             "time": now, "document": doc, "jobs": state["ran"],
-                            "vectorworks": _vw_year()})
+                            "vectorworks": _vw_year(), "command": state["command"]})
 
 
 def listen():
@@ -153,9 +164,10 @@ def listen():
         with contextlib.suppress(OSError):
             os.remove(os.path.join(JOBS, name))
 
-    state = {"ran": 0, "errors": 0, "last": "", "beat": 0.0, "since": time.time()}
-    dialog = vs.CreateLayout("Grok Link", False, "Stop", "")
-    vs.CreateStaticText(dialog, 4, "Grok kan styra Vectorworks medan det h\u00e4r f\u00f6nstret \u00e4r \u00f6ppet.", 64)
+    command, who = _identity()
+    state = {"ran": 0, "errors": 0, "last": "", "beat": 0.0, "since": time.time(), "command": command}
+    dialog = vs.CreateLayout(command, False, "Stop", "")
+    vs.CreateStaticText(dialog, 4, "%s kan styra Vectorworks medan det h\u00e4r f\u00f6nstret \u00e4r \u00f6ppet." % who, 64)
     vs.CreateStaticText(dialog, 5, "Jobb: 0", 64)
     vs.CreateStaticText(dialog, 6, "Tryck Stop f\u00f6r att ta tillbaka ritningen.", 64)
     vs.SetFirstLayoutItem(dialog, 4)

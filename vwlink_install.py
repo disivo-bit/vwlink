@@ -1,15 +1,19 @@
-"""Lägger in menykommandot Grok Link i en Vectorworks-version (t.ex. 2027).
+"""Lägger in menykommandona Grok Link och Claude Link i en Vectorworks-version.
 
 Används av `vwlink install`. Tre saker behövs:
-1. vectorworks\\Grok Link.vsm kopieras till <användarmapp>\\<år>\\Plug-ins.
-2. Grok Link läggs in i Tools-menyn i arbetsytan (standard: Spotlight).
-   Finns ingen egen kopia av arbetsytan tas Vectorworks original som grund.
-   En befintlig kopia säkerhetskopieras först.
+1. vectorworks\\<namn>.vsm kopieras till <användarmapp>\\<år>\\Plug-ins.
+2. Kommandona läggs in i Tools-menyn i arbetsytan (standard: Spotlight),
+   efter Migration Manager. Finns ingen egen kopia av arbetsytan tas
+   Vectorworks original som grund. En befintlig kopia säkerhetskopieras först.
 3. Vectorworks inställningar pekas om till den kopian, om de pekar på
    originalet med samma namn (vanligt efter Migration Manager).
 
+Båda kommandona kör samma lyssnare (vectorworks\\vwlink_listen.py), som
+läser kommandots namn och visar det i fönstret. Claude Link.vsm är en kopia
+av Grok Link.vsm där bara de två namnfälten (64 byte vardera) är ändrade.
+
 Allt som redan är på plats lämnas orört. Vectorworks måste vara stängt när
-något ska ändras, och nästa start laddar kommandot.
+något ska ändras, och nästa start laddar kommandona.
 """
 
 import filecmp
@@ -21,12 +25,23 @@ import time
 from xml.sax.saxutils import escape, unescape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VSM_NAME = "Grok Link.vsm"
-VSM_SRC = os.path.join(HERE, "vectorworks", VSM_NAME)
+COMMANDS = ["Grok Link", "Claude Link"]  # i menyordning
 LISTENER = os.path.join(HERE, "vectorworks", "vwlink_listen.py")
-ITEM = "net.vectorworks.workspaceitem.menuitem.Grok_x20Link"
 TOOLS_MENU = "net.vectorworks.workspaceitem.menu.6C98F4E0-9E8E-11DB-B5DD-000F1F82BA93"
 AFTER = "<net.vectorworks.workspaceitem.menuitem.MigrationManager/>"
+
+
+def universal(name):
+    """Vectorworks namn i arbetsytan: "Grok Link" -> "Grok_x20Link"."""
+    return name.replace(" ", "_x20")
+
+
+def item(name):
+    return "net.vectorworks.workspaceitem.menuitem." + universal(name)
+
+
+def vsm_src(name):
+    return os.path.join(HERE, "vectorworks", name + ".vsm")
 
 
 class InstallError(Exception):
@@ -56,42 +71,50 @@ def running(year):
     return ("vectorworks%d.exe" % year) in out.lower()
 
 
-def add_menu_item(text):
-    """Arbetsytans XML med Grok Link i Tools-menyn, eller None om den redan finns.
-    Radslut och indrag följer filen. Löpnumret (ResourceManagerID) blir
-    det högsta i filen + 1; Vectorworks numrerar om när den sparar."""
-    if "<%s/>" % ITEM in text:
-        return None
-    nl = "\r\n" if "\r\n" in text else "\n"
-    start = text.find("<%s>" % TOOLS_MENU)
-    if start < 0:
-        raise InstallError("Hittar inte Tools-menyn i arbetsytan.")
-    end = text.find("</%s>" % TOOLS_MENU, start)
-    i = text.find(AFTER, start, end)
-    if i >= 0:
-        indent = text[text.rfind(nl, 0, i) + len(nl):i]
-        pos = i + len(AFTER)
-        text = text[:pos] + nl + indent + "<%s/>" % ITEM + text[pos:]
-    else:  # sist i menyn
-        j = text.rfind("</MenuItems>", start, end)
-        line = text.rfind(nl, 0, j) + len(nl)
-        text = text[:line] + text[line:j] + "  <%s/>" % ITEM + nl + text[line:]
+def add_menu_items(text, names=COMMANDS):
+    """Arbetsytans XML med kommandona i Tools-menyn, eller None om alla redan finns.
+    Varje kommando hamnar efter det förra (det första efter Migration Manager,
+    annars sist i menyn). Radslut och indrag följer filen. Löpnumret
+    (ResourceManagerID) blir det högsta i filen + 1; Vectorworks numrerar om när den sparar."""
+    # Radslutet som de flesta rader har (Migration Manager lämnar blandade radslut).
+    nl = "\r\n" if text.count("\r\n") * 2 > text.count("\n") else "\n"
+    changed = False
+    anchor = AFTER
+    for name in names:
+        tag = "<%s/>" % item(name)
+        start = text.find("<%s>" % TOOLS_MENU)
+        if start < 0:
+            raise InstallError("Hittar inte Tools-menyn i arbetsytan.")
+        end = text.find("</%s>" % TOOLS_MENU, start)
+        if text.find(tag, start, end) < 0:
+            i = text.find(anchor, start, end)
+            if i >= 0:
+                indent = text[text.rfind(nl, 0, i) + len(nl):i]
+                pos = i + len(anchor)
+                text = text[:pos] + nl + indent + tag + text[pos:]
+            else:  # sist i menyn
+                j = text.rfind("</MenuItems>", start, end)
+                line = text.rfind(nl, 0, j) + len(nl)
+                text = text[:line] + text[line:j] + "  " + tag + nl + text[line:]
+            changed = True
+        anchor = tag
 
-    if "<%s>" % ITEM not in text:
-        ids = [int(x) for x in re.findall(r"<ResourceManagerID>(\d+)</ResourceManagerID>", text)]
-        closing = nl + "  </MenuItems>"  # definitionerna ligger i den yttersta MenuItems
-        k = text.rfind(closing)
-        if k < 0:
-            raise InstallError("Hittar inte menydefinitionerna i arbetsytan.")
-        block = nl.join([
-            "",
-            "    <%s>" % ITEM,
-            "      <ResourceManagerID>%d</ResourceManagerID>" % (max(ids, default=0) + 1),
-            "      <UniversalName>Grok_x20Link</UniversalName>",
-            "    </%s>" % ITEM,
-        ])
-        text = text[:k] + block + text[k:]
-    return text
+        if "<%s>" % item(name) not in text:
+            ids = [int(x) for x in re.findall(r"<ResourceManagerID>(\d+)</ResourceManagerID>", text)]
+            closing = nl + "  </MenuItems>"  # definitionerna ligger i den yttersta MenuItems
+            k = text.rfind(closing)
+            if k < 0:
+                raise InstallError("Hittar inte menydefinitionerna i arbetsytan.")
+            block = nl.join([
+                "",
+                "    <%s>" % item(name),
+                "      <ResourceManagerID>%d</ResourceManagerID>" % (max(ids, default=0) + 1),
+                "      <UniversalName>%s</UniversalName>" % universal(name),
+                "    </%s>" % item(name),
+            ])
+            text = text[:k] + block + text[k:]
+            changed = True
+    return text if changed else None
 
 
 def _read(path):
@@ -117,30 +140,34 @@ def install(year=None, workspace="Spotlight"):
     udir = user_dir(year)
     if not os.path.isdir(udir):
         raise InstallError("Användarmappen %s finns inte. Starta Vectorworks %d en gång först." % (udir, year))
-    if not os.path.isfile(VSM_SRC):
-        raise InstallError("%s saknas." % VSM_SRC)
 
-    vsm_dst = os.path.join(udir, "Plug-ins", VSM_NAME)
-    need_vsm = not (os.path.isfile(vsm_dst) and filecmp.cmp(VSM_SRC, vsm_dst, shallow=False))
+    result = {"vectorworks": year, "commands": COMMANDS, "plugins": [], "changed": [], "warnings": []}
+    copy = []
+    for name in COMMANDS:
+        src = vsm_src(name)
+        if not os.path.isfile(src):
+            raise InstallError("%s saknas." % src)
+        dst = os.path.join(udir, "Plug-ins", name + ".vsm")
+        result["plugins"].append(dst)
+        if not (os.path.isfile(dst) and filecmp.cmp(src, dst, shallow=False)):
+            copy.append((src, dst))
+        if _vsm_points_here(src) is False:
+            result["warnings"].append(
+                "%s.vsm pekar inte på %s. Ändra raden i Plug-in Manager "
+                "(Tools > Plug-ins > Plug-in Manager > %s > Edit Script) "
+                "och kopiera sedan filen till vectorworks-mappen." % (name, LISTENER, name))
 
     ws_user = os.path.join(udir, "Workspaces", workspace + ".vww")
+    result["workspace"] = ws_user
     ws_from = ws_user if os.path.isfile(ws_user) else os.path.join(program_dir(year), "Workspaces", workspace + ".vww")
     if not os.path.isfile(ws_from):
         raise InstallError("Arbetsytan %s finns inte för Vectorworks %d." % (workspace, year))
     old = _read(ws_from)
-    new = add_menu_item(old)
+    new = add_menu_items(old)
     need_ws = new is not None or ws_from != ws_user
 
-    result = {"vectorworks": year, "workspace": ws_user, "plugin": vsm_dst, "changed": [], "warnings": []}
-    points = _vsm_points_here(VSM_SRC)
-    if points is False:
-        result["warnings"].append(
-            "Grok Link.vsm pekar inte på %s. Ändra raden i Plug-in Manager "
-            "(Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script) "
-            "och kopiera sedan filen till vectorworks-mappen." % LISTENER)
-
     # Vectorworks startar med den arbetsyta som står i inställningarna. Efter en
-    # migrering är det ofta originalet i Program Files, inte kopian med Grok Link.
+    # migrering är det ofta originalet i Program Files, inte kopian med kommandona.
     prefs = os.path.join(udir, "Settings", "Vectorworks Preferences.xml")
     prefs_text = _read(prefs) if os.path.isfile(prefs) else ""
     m = re.search(r"<defaultWorkspace>(.*?)</defaultWorkspace>", prefs_text)
@@ -151,36 +178,35 @@ def install(year=None, workspace="Spotlight"):
             prefs_new = prefs_text[:m.start(1)] + escape(ws_user) + prefs_text[m.end(1):]
         else:
             result["warnings"].append(
-                "Vectorworks %d använder arbetsytan %s, men Grok Link lades i %s. Kör install "
+                "Vectorworks %d använder arbetsytan %s, men kommandona lades i %s. Kör install "
                 "--workspace %s, eller välj Tools > Workspaces > %s i Vectorworks."
                 % (year, current, workspace, os.path.splitext(os.path.basename(current))[0], workspace))
-    need_prefs = prefs_new is not None
 
-    if not (need_vsm or need_ws or need_prefs):
+    if not (copy or need_ws or prefs_new is not None):
         result["status"] = "redan installerat"
         return result
     if running(year):
-        raise InstallError("Stäng Vectorworks %d först. Nästa start laddar Grok Link." % year)
+        raise InstallError("Stäng Vectorworks %d först. Nästa start laddar kommandona." % year)
 
-    if need_vsm:
-        os.makedirs(os.path.dirname(vsm_dst), exist_ok=True)
-        shutil.copy2(VSM_SRC, vsm_dst)
-        result["changed"].append("plugin")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for src, dst in copy:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+        result["changed"].append(os.path.basename(dst))
     if need_ws:
         os.makedirs(os.path.dirname(ws_user), exist_ok=True)
         if os.path.isfile(ws_user):
-            backup = ws_user + ".fore-vwlink-%s" % time.strftime("%Y%m%d-%H%M%S")
-            shutil.copy2(ws_user, backup)
-            result["backup"] = backup
+            result["backup"] = ws_user + ".fore-vwlink-" + stamp
+            shutil.copy2(ws_user, result["backup"])
         with open(ws_user, "w", encoding="utf-8", newline="") as f:
             f.write(new if new is not None else old)
         result["changed"].append("workspace")
-    if need_prefs:
-        shutil.copy2(prefs, prefs + ".fore-vwlink-%s" % time.strftime("%Y%m%d-%H%M%S"))
+    if prefs_new is not None:
+        shutil.copy2(prefs, prefs + ".fore-vwlink-" + stamp)
         with open(prefs, "w", encoding="utf-8", newline="") as f:
             f.write(prefs_new)
         result["changed"].append("preferences")
-    result["status"] = "installerat: starta Vectorworks %d och välj Tools > Grok Link" % year
+    result["status"] = "installerat: starta Vectorworks %d och välj Tools > Grok Link eller Claude Link" % year
     return result
 
 
