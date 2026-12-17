@@ -102,7 +102,7 @@ Vectorworks Migration Manager brukar flytta med båda till nästa version. Gör 
 
 `install` ändrar bara det som saknas. En befintlig arbetsyta säkerhetskopieras först (`.fore-vwlink-<tid>`). Kommandot varnar om `Grok Link.vsm` pekar på en annan mapp än `<vwlink>`. Har mappen flyttats: ändra raden i Plug-in Manager (Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script) och kopiera sedan filen till `<vwlink>\vectorworks`.
 
-**Inte testat:** installation i 2027. Där har Vectorworks Python 3.14 i stället för 3.9. Kör testerna och `ping` efter installationen.
+**Inte testat:** installation i 2027. Python-versionen i Vectorworks kan ha ändrats, så kör `ping` (den visar versionen) och ett läsande kommando efter installationen.
 
 ## Uppdatera vwlink
 
