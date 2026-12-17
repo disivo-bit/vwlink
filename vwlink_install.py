@@ -1,10 +1,12 @@
 """Lägger in menykommandot Grok Link i en Vectorworks-version (t.ex. 2027).
 
-Används av `vwlink install`. Två saker behövs:
+Används av `vwlink install`. Tre saker behövs:
 1. vectorworks\\Grok Link.vsm kopieras till <användarmapp>\\<år>\\Plug-ins.
 2. Grok Link läggs in i Tools-menyn i arbetsytan (standard: Spotlight).
    Finns ingen egen kopia av arbetsytan tas Vectorworks original som grund.
    En befintlig kopia säkerhetskopieras först.
+3. Vectorworks inställningar pekas om till den kopian, om de pekar på
+   originalet med samma namn (vanligt efter Migration Manager).
 
 Allt som redan är på plats lämnas orört. Vectorworks måste vara stängt när
 något ska ändras, och nästa start laddar kommandot.
@@ -16,6 +18,7 @@ import re
 import shutil
 import subprocess
 import time
+from xml.sax.saxutils import escape, unescape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VSM_NAME = "Grok Link.vsm"
@@ -128,13 +131,32 @@ def install(year=None, workspace="Spotlight"):
     new = add_menu_item(old)
     need_ws = new is not None or ws_from != ws_user
 
-    result = {"vectorworks": year, "workspace": ws_user, "plugin": vsm_dst, "changed": []}
+    result = {"vectorworks": year, "workspace": ws_user, "plugin": vsm_dst, "changed": [], "warnings": []}
     points = _vsm_points_here(VSM_SRC)
     if points is False:
-        result["warning"] = ("Grok Link.vsm pekar inte på %s. Ändra raden i Plug-in Manager "
-                             "(Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script) "
-                             "och kopiera sedan filen till vectorworks-mappen." % LISTENER)
-    if not (need_vsm or need_ws):
+        result["warnings"].append(
+            "Grok Link.vsm pekar inte på %s. Ändra raden i Plug-in Manager "
+            "(Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script) "
+            "och kopiera sedan filen till vectorworks-mappen." % LISTENER)
+
+    # Vectorworks startar med den arbetsyta som står i inställningarna. Efter en
+    # migrering är det ofta originalet i Program Files, inte kopian med Grok Link.
+    prefs = os.path.join(udir, "Settings", "Vectorworks Preferences.xml")
+    prefs_text = _read(prefs) if os.path.isfile(prefs) else ""
+    m = re.search(r"<defaultWorkspace>(.*?)</defaultWorkspace>", prefs_text)
+    prefs_new = None
+    if m and os.path.normcase(unescape(m.group(1))) != os.path.normcase(ws_user):
+        current = unescape(m.group(1))
+        if os.path.basename(current).lower() == (workspace + ".vww").lower():
+            prefs_new = prefs_text[:m.start(1)] + escape(ws_user) + prefs_text[m.end(1):]
+        else:
+            result["warnings"].append(
+                "Vectorworks %d använder arbetsytan %s, men Grok Link lades i %s. Kör install "
+                "--workspace %s, eller välj Tools > Workspaces > %s i Vectorworks."
+                % (year, current, workspace, os.path.splitext(os.path.basename(current))[0], workspace))
+    need_prefs = prefs_new is not None
+
+    if not (need_vsm or need_ws or need_prefs):
         result["status"] = "redan installerat"
         return result
     if running(year):
@@ -153,6 +175,11 @@ def install(year=None, workspace="Spotlight"):
         with open(ws_user, "w", encoding="utf-8", newline="") as f:
             f.write(new if new is not None else old)
         result["changed"].append("workspace")
+    if need_prefs:
+        shutil.copy2(prefs, prefs + ".fore-vwlink-%s" % time.strftime("%Y%m%d-%H%M%S"))
+        with open(prefs, "w", encoding="utf-8", newline="") as f:
+            f.write(prefs_new)
+        result["changed"].append("preferences")
     result["status"] = "installerat: starta Vectorworks %d och välj Tools > Grok Link" % year
     return result
 

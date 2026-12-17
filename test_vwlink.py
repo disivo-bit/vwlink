@@ -154,28 +154,53 @@ class MenuItem(unittest.TestCase):
 
 
 class Install(unittest.TestCase):
+    PREFS = '<?xml version="1.0" encoding="UTF-8"?>\n<P>\n    <defaultWorkspace>%s</defaultWorkspace>\n</P>\n'
+
+    def fake_vectorworks(self, tmp, default_workspace):
+        """Påhittad Vectorworks 2099: original-arbetsyta och inställningar som pekar på den."""
+        pf, appdata = os.path.join(tmp, "pf"), os.path.join(tmp, "appdata")
+        original = os.path.join(pf, "Vectorworks 2099", "Workspaces", "Spotlight.vww")
+        udir = os.path.join(appdata, "Nemetschek", "Vectorworks", "2099")
+        os.makedirs(os.path.dirname(original))
+        os.makedirs(os.path.join(udir, "Settings"))
+        with open(original, "w", encoding="utf-8", newline="") as f:
+            f.write(WORKSPACE % MIGRATION)
+        prefs = os.path.join(udir, "Settings", "Vectorworks Preferences.xml")
+        with open(prefs, "w", encoding="utf-8", newline="") as f:
+            f.write(self.PREFS % default_workspace.replace("{original}", original))
+        return pf, appdata, prefs
+
+    def run_install(self, pf, appdata, *calls):
+        old = {k: os.environ.get(k) for k in ("ProgramFiles", "APPDATA")}
+        os.environ.update(ProgramFiles=pf, APPDATA=appdata)
+        try:
+            return [vwlink_install.install(*c) for c in calls]
+        finally:
+            for k, v in old.items():
+                os.environ[k] = v
+
     def test_fresh_version(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pf, appdata = os.path.join(tmp, "pf"), os.path.join(tmp, "appdata")
-            os.makedirs(os.path.join(pf, "Vectorworks 2099", "Workspaces"))
-            os.makedirs(os.path.join(appdata, "Nemetschek", "Vectorworks", "2099"))
-            with open(os.path.join(pf, "Vectorworks 2099", "Workspaces", "Spotlight.vww"), "w",
-                      encoding="utf-8", newline="") as f:
-                f.write(WORKSPACE % MIGRATION)
-            old = {k: os.environ.get(k) for k in ("ProgramFiles", "APPDATA")}
-            os.environ.update(ProgramFiles=pf, APPDATA=appdata)
-            try:
-                first = vwlink_install.install()  # nyaste versionen = 2099
-                second = vwlink_install.install(2099)
-            finally:
-                for k, v in old.items():
-                    os.environ[k] = v
+            pf, appdata, prefs = self.fake_vectorworks(tmp, "{original}")
+            first, second = self.run_install(pf, appdata, (), (2099,))  # utan år: nyaste = 2099
             self.assertEqual(first["vectorworks"], 2099)
-            self.assertEqual(sorted(first["changed"]), ["plugin", "workspace"])
+            self.assertEqual(sorted(first["changed"]), ["plugin", "preferences", "workspace"])
+            self.assertEqual(first["warnings"], [])
             self.assertEqual(second["status"], "redan installerat")
             with open(first["workspace"], encoding="utf-8", newline="") as f:
                 self.assertIn(ITEM_LINE, f.read())
             self.assertTrue(os.path.isfile(first["plugin"]))
+            with open(prefs, encoding="utf-8") as f:
+                self.assertIn("<defaultWorkspace>%s</defaultWorkspace>" % first["workspace"], f.read())
+
+    def test_other_workspace_only_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pf, appdata, prefs = self.fake_vectorworks(tmp, r"C:\x\Architect.vww")
+            (res,) = self.run_install(pf, appdata, (2099,))
+            self.assertNotIn("preferences", res["changed"])
+            self.assertIn("Architect", res["warnings"][0])
+            with open(prefs, encoding="utf-8") as f:
+                self.assertIn(r"C:\x\Architect.vww", f.read())
 
 
 class Skill(unittest.TestCase):

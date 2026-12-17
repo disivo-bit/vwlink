@@ -1,4 +1,4 @@
-# vwlink: AI ↔ Vectorworks (2026 och senare)
+# vwlink: AI ↔ Vectorworks (2026 och 2027)
 
 Med vwlink kan en AI-agent (Grok Bot, Claude Code eller en annan agent med ett lokalt skal) läsa och ändra den ritning som användaren har öppen i Vectorworks. Agenten kör ett kommando och får JSON tillbaka.
 
@@ -94,15 +94,15 @@ Grok Link består av två delar i Vectorworks användarmapp (`%APPDATA%\Nemetsch
 - **Kommandot:** `Plug-ins\Grok Link.vsm`, en kopia av `<vwlink>\vectorworks\Grok Link.vsm`. Det kör `vwlink_listen.py` direkt ur `<vwlink>`, så uppdateringar av lyssnaren slår igenom utan ominstallation.
 - **Menyraden:** i arbetsytan `Workspaces\Spotlight.vww`, under Tools.
 
-Vectorworks Migration Manager brukar flytta med båda till nästa version. Gör den inte det, eller om Grok Link saknas i Tools:
+Vid bytet från 2026 till 2027 flyttade Migration Manager med arbetsytan men inte `Grok Link.vsm`. Inställningarna i 2027 pekade dessutom på Vectorworks original-arbetsyta i Program Files i stället för kopian. Så här gör du i en ny version, eller om Grok Link saknas i Tools:
 
 1. Starta den nya versionen en gång, så att användarmappen skapas. Stäng den sedan.
 2. Kör `py -3 <vwlink>\vwlink.py install`. Utan `--year` väljs den nyaste installerade versionen. Ange `--workspace` om arbetsytan inte heter Spotlight.
 3. Starta Vectorworks och välj Tools > Grok Link.
 
-`install` ändrar bara det som saknas. En befintlig arbetsyta säkerhetskopieras först (`.fore-vwlink-<tid>`). Kommandot varnar om `Grok Link.vsm` pekar på en annan mapp än `<vwlink>`. Har mappen flyttats: ändra raden i Plug-in Manager (Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script) och kopiera sedan filen till `<vwlink>\vectorworks`.
+`install` ändrar bara det som saknas. Den kopierar kommandot, lägger in menyraden och pekar om inställningen `defaultWorkspace` (i `Settings\Vectorworks Preferences.xml`) till kopian av arbetsytan. Arbetsytan och inställningarna säkerhetskopieras först (`.fore-vwlink-<tid>`). Använder Vectorworks en annan arbetsyta varnar `install` i `warnings`. Kommandot varnar om `Grok Link.vsm` pekar på en annan mapp än `<vwlink>`. Har mappen flyttats: ändra raden i Plug-in Manager (Tools > Plug-ins > Plug-in Manager > Grok Link > Edit Script) och kopiera sedan filen till `<vwlink>\vectorworks`.
 
-**Inte testat:** installation i 2027. Python-versionen i Vectorworks kan ha ändrats, så kör `ping` (den visar versionen) och ett läsande kommando efter installationen.
+Testat 2026-12-17 i Vectorworks 2027 (32.2, Python 3.14.5): `install`, `ping`, `info`, `fixtures` och `run`, även felfall. Skrivande kommandon är bara testade i 2026. Kör `ping` (den visar versionerna) och ett läsande kommando efter varje ny installation.
 
 ## Uppdatera vwlink
 
